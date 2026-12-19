@@ -20,9 +20,12 @@ namespace SilksongAutomasher
 
         // Mailbox-like fields for use when sending/applying timesave; since timesave to apply is calculated outside of where everything else is, the timesave amount has to be held somewhere until it can be used.
         static float timeMailBox = 0;
-        static bool isTimeMailboxLocked = true;
         static bool hasTextSpeedMail = false;
         static bool instantAdvanceLineWait = false;
+        
+        static Dictionary<int, DateTime> dialogueStartTimes = new();
+        static int numDialogueIDs = 0;
+        internal static float currentDeltaTime;
 
         internal static void Update()
         {
@@ -74,33 +77,33 @@ namespace SilksongAutomasher
                 {
                     millisecondsSinceMashCanBeValid = (currentTime.Ticks - previousFrameTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND;
                 }
-                // double millisecondsFromStartToCurrent = (currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND;
-                // double millisecondsSincePreviousMash = millisecondsFromStartToCurrent % millisecondsBetweenMashes;
                 double millisecondsSinceValidMash = GetTimeSinceEarliestValidMash(currentTime, mashingStartTime, millisecondsBetweenMashes, millisecondsSinceMashCanBeValid);
-                SilksongAutomasherPlugin.LogInfo($"time since valid: {millisecondsSinceMashCanBeValid}");
-                // SilksongAutomasherPlugin.LogInfo($"time since mashStart: {millisecondsFromStartToCurrent}");
-                // SilksongAutomasherPlugin.LogInfo($"time since previous mash: {millisecondsSincePreviousMash}");
-                SilksongAutomasherPlugin.LogInfo($"time between mashes: {millisecondsBetweenMashes}");
-                SilksongAutomasherPlugin.LogInfo($"time since valid mash: {millisecondsSinceValidMash}");
+                SilksongAutomasherPlugin.LogExtraInfo($"Time since advancing text speed became possible: {millisecondsSinceMashCanBeValid} milliseconds");
+                SilksongAutomasherPlugin.LogExtraInfo($"Time since mash started: {(currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND}");
+                SilksongAutomasherPlugin.LogExtraInfo($"Time since the first valid mash: {millisecondsSinceValidMash} milliseconds");
                 if (millisecondsSinceValidMash >= 0)
                 {
-                    // double timeFromStartToValidMash = millisecondsBetweenMashes * (1 + Math.Floor((millisecondsFromStartToCurrent - millisecondsSinceOpenRealTime) / millisecondsBetweenMashes));
-                    // double millisecondsSinceValidMash = millisecondsFromStartToCurrent - timeFromStartToValidMash;
                     double scaledSecondsSinceValidMash = millisecondsSinceValidMash / SilksongAutomasherPlugin.MILLISECONDS_PER_SECOND * Time.timeScale;
                     float fpsTimeloss = (float)(scaledSecondsSinceValidMash * (dialogueBox.fastRevealSpeed - dialogueBox.regularRevealSpeed) / dialogueBox.fastRevealSpeed);
-                    SilksongAutomasherPlugin.LogInfo($"time lost to mash fps dependency: {fpsTimeloss} (scaled) seconds");
-                    TryPutValueInMailBox(fpsTimeloss);
+                    SilksongAutomasherPlugin.LogExtraInfo($"Time lost to mash fps dependency: {fpsTimeloss} (scaled) seconds; This should be added as timesave shortly.");
+                    PutValueInMailBox(fpsTimeloss);
                     dialogueBox.AdvanceConversation();
                 }
             }
 
             if (didLineEndTimerEndThisFrame)
             {
-                SilksongAutomasherPlugin.LogInfo($"Mash input went through between lineEndPause and the next frame, speeding up the line end by one frame as a result.");
+                SilksongAutomasherPlugin.LogExtraInfo($"Mash input went through between lineEndPause and the next frame, speeding up the line end by one frame as a result.");
                 instantAdvanceLineWait = true;
             } else if (dialogueBox.waitingToAdvance)
             {
-                SilksongAutomasherPlugin.LogInfo($"Mash input went through on a normal frame ({millisecondsBetweenMashes - (currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND % millisecondsBetweenMashes} milliseconds ago), but dialogue waits until the next frame to switch textboxes anyway, so that time is lost.");
+                if (millisecondsBetweenMashes <= 0)
+                {
+                    SilksongAutomasherPlugin.LogExtraInfo($"Mash input went through on a normal frame ({millisecondsBetweenMashes - (currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND % millisecondsBetweenMashes} milliseconds ago), but dialogue waits until the next frame to switch textboxes anyway, so that time is lost.");
+                } else
+                {
+                    SilksongAutomasherPlugin.LogExtraInfo($"Mash input went through on a normal frame ({(currentTime.Ticks - previousFrameTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND} milliseconds ago), but dialogue waits until the next frame to switch textboxes anyway, so that time is lost.");
+                }
                 dialogueBox.AdvanceConversation();
             }
         }
@@ -110,6 +113,10 @@ namespace SilksongAutomasher
         /// Negative values imply that no valid mash occurred, a valid mash will happen that amount of time into the future.
         static double GetTimeSinceEarliestValidMash(DateTime currentTime, DateTime mashingStartTime, int millisecondsBetweenMashes, double millisecondsSinceValid)
         {
+            if (millisecondsBetweenMashes <= 0)
+            {
+                return millisecondsSinceValid;
+            }
             double millisecondsFromStartToCurrent = (currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND;
             double validMashNumber = 1 + Math.Floor((millisecondsFromStartToCurrent - millisecondsSinceValid) / millisecondsBetweenMashes);
             // Case for when the mash was started after the validity point
@@ -122,19 +129,9 @@ namespace SilksongAutomasher
             return millisecondsSinceValidMash;
         }
 
-        internal static void NotifyOfOpening(DialogueBox dialogueInstance)
+        internal static void NotifyOfOpening(float timeUntilOpen)
         {
-            firstOpenDelayTimer = dialogueInstance.firstOpenDelay;
-        }
-
-        static void OpenTimeMailBox()
-        {
-            isTimeMailboxLocked = false;
-        }
-
-        static void CloseTimeMailBox()
-        {
-            isTimeMailboxLocked = true;
+            firstOpenDelayTimer = timeUntilOpen;
         }
 
         static float EmptyTimeMailBox()
@@ -150,14 +147,10 @@ namespace SilksongAutomasher
             return hasTextSpeedMail;
         }
 
-        static bool TryPutValueInMailBox(float value)
+        static void PutValueInMailBox(float value)
         {
-            if (!isTimeMailboxLocked)
-            {
-                timeMailBox = value;
-                hasTextSpeedMail = true;
-            }
-            return !isTimeMailboxLocked;
+            timeMailBox = value;
+            hasTextSpeedMail = true;
         }
 
         static void NotifyOfLineEndPause(DialogueBox dialogueBox)
@@ -168,8 +161,6 @@ namespace SilksongAutomasher
         public static IEnumerator RunDialogueOverride(List<DialogueBox.DialogueLine> lines, bool overrideContinue, Action onEnd, int iD)
         {
             DialogueBox box = DialogueBox._instance;
-            DialogueBoxTiming.DialogueStartPatch(ref onEnd, box);
-            MashHandling.NotifyOfOpening(box);
             if (!box.textMesh)
             {
                 yield break;
@@ -179,6 +170,9 @@ namespace SilksongAutomasher
             {
                 yield break;
             }
+            int dialogueTimingID = numDialogueIDs++;
+            SilksongAutomasherPlugin.LogInfo($"----------Dialogue starting to run (#{dialogueTimingID})----------");
+            dialogueStartTimes.Add(dialogueTimingID, DateTime.Now);
             ToolItemManager.HideAttackToolReminder(false);
             EventRegister.SendEvent(EventRegisterEvents.DialogueBoxAppearing, null);
             if (dialogueInstigator)
@@ -194,9 +188,8 @@ namespace SilksongAutomasher
                 }
                 box.textMesh.text = string.Empty;
                 box.hudFSM.SendEventSafe("OUT");
-                OpenTimeMailBox();
+                MashHandling.NotifyOfOpening(box.firstOpenDelay);
                 yield return new WaitForSeconds(box.firstOpenDelay);
-                CloseTimeMailBox();
                 if (!box.conversationEnded)
                 {
                     box.animator.Play("Open");
@@ -210,7 +203,8 @@ namespace SilksongAutomasher
                 box.textMesh.text = string.Empty;
                 if (DialogueBox.IsSpeakerDifferent(box.currentLine, line))
                 {
-                    yield return box.StartCoroutine(box.Close());
+                    EmptyTimeMailBox();
+                    yield return box.StartCoroutine(MashHandling.CloseOverride());
                     if (box.conversationEnded)
                     {
                         break;
@@ -263,6 +257,13 @@ namespace SilksongAutomasher
                 num = lineIndex;
                 lineIndex = num + 1;
             }
+            DateTime dialogueEndTime = DateTime.Now;
+            SilksongAutomasherPlugin.LogInfo($"----------Dialogue has ended (#{dialogueTimingID})----------");
+            TimeSpan timeSpan = new TimeSpan(dialogueEndTime.Ticks - dialogueStartTimes[dialogueTimingID].Ticks);
+            dialogueStartTimes.Remove(dialogueTimingID);
+            double milliseconds = timeSpan.TotalMilliseconds;
+            double seconds = timeSpan.TotalSeconds;
+            SilksongAutomasherPlugin.LogInfo($"Dialogue timing (#{dialogueTimingID}): {milliseconds} milliseconds ({seconds} seconds).\n");
             if (dialogueInstigator)
             {
                 dialogueInstigator.OnDialogueBoxEnded();
@@ -284,6 +285,7 @@ namespace SilksongAutomasher
 
         public static IEnumerator PrintTextOverride(TMP_TextInfo textInfo, int pageIndex)
         {
+            SilksongAutomasherPlugin.LogInfo("New textbox is printing.");
             DialogueBox box = DialogueBox._instance;
             TMP_PageInfo pageInfo = textInfo.pageInfo[pageIndex];
             box.isPrintingText = true;
@@ -299,16 +301,14 @@ namespace SilksongAutomasher
                     charactersSaved = timeSaveFromMailbox * box.fastRevealSpeed;
                     visibleCharacters += charactersSaved;
                     hasAppliedTimeSave = true;
-                    SilksongAutomasherPlugin.LogInfo($"Applied {timeSaveFromMailbox} (scaled) seconds of timesave by skipping {charactersSaved} dialogue characters.");
+                    SilksongAutomasherPlugin.LogExtraInfo($"Applied {timeSaveFromMailbox} (scaled) seconds of timesave by skipping {charactersSaved} dialogue characters.");
                 }
-                OpenTimeMailBox();
                 while (box.textMesh.maxVisibleCharacters < pageInfo.lastCharacterIndex)
                 {
                     yield return null;
                     if (HasTextSpeedMail())
                     {
                         float timeToSave = EmptyTimeMailBox();
-                        CloseTimeMailBox();
                         if (hasAppliedTimeSave)
                         {
                             SilksongAutomasherPlugin.LogError("Somehow, text speed timesave has been applied multiple times. This is not intended.");
@@ -316,20 +316,20 @@ namespace SilksongAutomasher
                         charactersSaved = timeToSave * box.fastRevealSpeed;
                         visibleCharacters += charactersSaved;
                         hasAppliedTimeSave = true;
-                        SilksongAutomasherPlugin.LogInfo($"Applied {timeToSave} (scaled) seconds of timesave by skipping {charactersSaved} dialogue characters.");
+                        SilksongAutomasherPlugin.LogExtraInfo($"Applied {timeToSave} (scaled) seconds of timesave by skipping {charactersSaved} dialogue characters.");
                     }
                     visibleCharacters += box.currentRevealSpeed * Time.deltaTime;
+                    currentDeltaTime = Time.deltaTime;
                     box.textMesh.maxVisibleCharacters = Mathf.RoundToInt(visibleCharacters);
                 }
-                CloseTimeMailBox();
                 // Check if the mash timesave actually saved a frame or not
                 // If the characters without the save at the end would not have broken the loop, then at least 1 frame was saved
                 if (Mathf.RoundToInt(visibleCharacters - charactersSaved) < pageInfo.lastCharacterIndex)
                 {
-                    SilksongAutomasherPlugin.LogInfo($"Automasher saved at least 1 frame here.");
+                    SilksongAutomasherPlugin.LogExtraInfo($"Automasher saved at least 1 frame due to the faster dialogue characters.");
                 } else
                 {
-                    SilksongAutomasherPlugin.LogInfo($"Automasher did not save any frames on this text.");
+                    SilksongAutomasherPlugin.LogExtraInfo($"Automasher did not save any frames from faster dialogue characters.");
                 }
             }
             box.textMesh.maxVisibleCharacters = int.MaxValue;
@@ -352,6 +352,17 @@ namespace SilksongAutomasher
             {
                 dialogueBox.stopAnimator.Play(animPrefix + " " + (dialogueBox.currentLine.IsPlayer ? "Hornet" : "NPC") + " Down");
             }
+            yield break;
+        }
+
+        public static IEnumerator CloseOverride()
+        {
+            DialogueBox box = DialogueBox._instance;
+            box.isBoxOpen = false;
+            box.animator.Play("Close");
+            yield return null;
+            MashHandling.NotifyOfOpening(box.animator.GetCurrentAnimatorStateInfo(0).length);
+            yield return new WaitForSeconds(box.animator.GetCurrentAnimatorStateInfo(0).length);
             yield break;
         }
 
