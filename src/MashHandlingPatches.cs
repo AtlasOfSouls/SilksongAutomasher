@@ -18,7 +18,15 @@ namespace SilksongAutomasher
         static IEnumerable<CodeInstruction> PrintTextTranspiler(IEnumerable<CodeInstruction> instructions)
         {
             List<CodeInstruction> codes = new(instructions);
-            CodeInstruction callToOverwriteMethod = new CodeInstruction(OpCodes.Call, typeof(MashHandling).GetMethod("RunDialogueOverride"));
+            string nameOfMethodToOverrideWith;
+            if (typeof(ToolItemManager).GetMethod("HideAttackToolReminder") != null)
+            {
+                nameOfMethodToOverrideWith = "RunDialogueOverride";
+            } else
+            {
+                nameOfMethodToOverrideWith = "RunDialogueOverrideOld";
+            }
+            CodeInstruction callToOverwriteMethod = new CodeInstruction(OpCodes.Call, typeof(MashHandling).GetMethod(nameOfMethodToOverrideWith));
             for (int i = 0; i < codes.Count; i++)
             {
                 if (codes[i].opcode == OpCodes.Callvirt && codes[i].operand.ToString().StartsWith("System.Collections.IEnumerator RunDialogue"))
