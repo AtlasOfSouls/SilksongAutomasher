@@ -52,18 +52,18 @@ namespace SilksongAutomasher
         /// Advances the text (but not text speed) on the first frame that the game sees it advanceable.
         /// TODO: remove this. This is a temporary stopgap to allow consistent timing tests while I work on automashing for text speed.
         /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(DialogueBox),nameof(DialogueBox.Update))]
-        static void AlwaysAdvanceText(DialogueBox __instance)
-        {
-            if (!ManagerSingleton<InputHandler>.Instance.WasSkipButtonPressed && __instance.waitingToAdvance)
-            {
-                __instance.AdvanceConversation();
-            }
-            // if (SilksongAutomasherPlugin.instance.IsMashButtonHeld() && __instance.isPrintingText)
-            // {
-            //     __instance.AdvanceConversation();
-            // }
-        }
+        // [HarmonyPostfix]
+        // [HarmonyPatch(typeof(DialogueBox),nameof(DialogueBox.Update))]
+        // static void AlwaysAdvanceText(DialogueBox __instance)
+        // {
+        //     if (!ManagerSingleton<InputHandler>.Instance.WasSkipButtonPressed && __instance.waitingToAdvance)
+        //     {
+        //         __instance.AdvanceConversation();
+        //     }
+        //     if (SilksongAutomasherPlugin.instance.IsMashButtonHeld() && __instance.isPrintingText)
+        //     {
+        //         __instance.AdvanceConversation();
+        //     }
+        // }
     }
 }

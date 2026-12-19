@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using GlobalSettings;
 using TMProOld;
 using UnityEngine;
 
@@ -14,10 +15,14 @@ namespace SilksongAutomasher
         internal static float firstOpenDelayTimer = 0;
         static bool didFirstOpenDelayEndThisFrame = false;
 
+        internal static float lineEndTimer = 0;
+        static bool didLineEndTimerEndThisFrame = false;
+
         // Mailbox-like fields for use when sending/applying timesave; since timesave to apply is calculated outside of where everything else is, the timesave amount has to be held somewhere until it can be used.
         static float timeMailBox = 0;
         static bool isTimeMailboxLocked = true;
-        static bool hasMail = false;
+        static bool hasTextSpeedMail = false;
+        static bool instantAdvanceLineWait = false;
 
         internal static void Update()
         {
@@ -32,6 +37,20 @@ namespace SilksongAutomasher
                 if (firstOpenDelayTimer <= 0)
                 {
                     didFirstOpenDelayEndThisFrame = true;
+                }
+            }
+
+            if (didLineEndTimerEndThisFrame)
+            {
+                didLineEndTimerEndThisFrame = false;
+            }
+
+            if (lineEndTimer > 0)
+            {
+                lineEndTimer -= Time.deltaTime;
+                if (lineEndTimer <= 0)
+                {
+                    didLineEndTimerEndThisFrame = true;
                 }
             }
         }
@@ -70,10 +89,19 @@ namespace SilksongAutomasher
                     double scaledSecondsSinceValidMash = millisecondsSinceValidMash / SilksongAutomasherPlugin.MILLISECONDS_PER_SECOND * Time.timeScale;
                     float fpsTimeloss = (float)(scaledSecondsSinceValidMash * (dialogueBox.fastRevealSpeed - dialogueBox.regularRevealSpeed) / dialogueBox.fastRevealSpeed);
                     SilksongAutomasherPlugin.LogInfo($"time lost to mash fps dependency: {fpsTimeloss} (scaled) seconds");
-                    SilksongAutomasherPlugin.LogInfo($"is mailbox open: {!isTimeMailboxLocked}");
                     TryPutValueInMailBox(fpsTimeloss);
                     dialogueBox.AdvanceConversation();
                 }
+            }
+
+            if (didLineEndTimerEndThisFrame)
+            {
+                SilksongAutomasherPlugin.LogInfo($"Mash input went through between lineEndPause and the next frame, speeding up the line end by one frame as a result.");
+                instantAdvanceLineWait = true;
+            } else if (dialogueBox.waitingToAdvance)
+            {
+                SilksongAutomasherPlugin.LogInfo($"Mash input went through on a normal frame ({millisecondsBetweenMashes - (currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND % millisecondsBetweenMashes} milliseconds ago), but dialogue waits until the next frame to switch textboxes anyway, so that time is lost.");
+                dialogueBox.AdvanceConversation();
             }
         }
 
@@ -89,7 +117,7 @@ namespace SilksongAutomasher
             {
                 return millisecondsFromStartToCurrent;
             }
-            double timeFromStartToValidMash = millisecondsBetweenMashes * (validMashNumber);
+            double timeFromStartToValidMash = millisecondsBetweenMashes * validMashNumber;
             double millisecondsSinceValidMash = millisecondsFromStartToCurrent - timeFromStartToValidMash;
             return millisecondsSinceValidMash;
         }
@@ -113,13 +141,13 @@ namespace SilksongAutomasher
         {
             float result = timeMailBox;
             timeMailBox = 0;
-            hasMail = false;
+            hasTextSpeedMail = false;
             return result;
         }
 
-        static bool HasMail()
+        static bool HasTextSpeedMail()
         {
-            return hasMail;
+            return hasTextSpeedMail;
         }
 
         static bool TryPutValueInMailBox(float value)
@@ -127,9 +155,14 @@ namespace SilksongAutomasher
             if (!isTimeMailboxLocked)
             {
                 timeMailBox = value;
-                hasMail = true;
+                hasTextSpeedMail = true;
             }
             return !isTimeMailboxLocked;
+        }
+
+        static void NotifyOfLineEndPause(DialogueBox dialogueBox)
+        {
+            lineEndTimer = dialogueBox.lineEndPause;
         }
 
         public static IEnumerator RunDialogueOverride(List<DialogueBox.DialogueLine> lines, bool overrideContinue, Action onEnd, int iD)
@@ -198,10 +231,18 @@ namespace SilksongAutomasher
                 {
                     box.textMesh.pageToDisplay = pageIndex + 1;
                     yield return box.StartCoroutine(MashHandling.PrintTextOverride(textInfo, pageIndex));
+                    NotifyOfLineEndPause(box);
                     yield return new WaitForSeconds(box.lineEndPause);
                     if (pageIndex < pageCount - 1)
                     {
-                        yield return box.LineEndedWait(false);
+                        if (instantAdvanceLineWait)
+                        {
+                            instantAdvanceLineWait = false;
+                            yield return MashHandling.LineEndedNoWait(box, false);
+                        } else
+                        {
+                            yield return box.LineEndedWait(false);
+                        }
                     }
                     num = pageIndex;
                 }
@@ -209,7 +250,14 @@ namespace SilksongAutomasher
                 {
                     dialogueInstigator.NewLineEnded(line);
                 }
-                yield return box.StartCoroutine(box.LineEndedWait(DialogueBox.WillShowFullStop(lines, lineIndex, overrideContinue)));
+                if (instantAdvanceLineWait)
+                {
+                    yield return box.StartCoroutine(MashHandling.LineEndedNoWait(box, DialogueBox.WillShowFullStop(lines, lineIndex, overrideContinue)));
+                    instantAdvanceLineWait = false;
+                } else
+                {
+                    yield return box.StartCoroutine(box.LineEndedWait(DialogueBox.WillShowFullStop(lines, lineIndex, overrideContinue)));
+                }
                 line = default(DialogueBox.DialogueLine);
                 textInfo = null;
                 num = lineIndex;
@@ -245,7 +293,7 @@ namespace SilksongAutomasher
                 float visibleCharacters = (float)pageInfo.firstCharacterIndex;
                 float charactersSaved = 0;
                 bool hasAppliedTimeSave = false;
-                if (HasMail())
+                if (HasTextSpeedMail())
                 {
                     float timeSaveFromMailbox = EmptyTimeMailBox();
                     charactersSaved = timeSaveFromMailbox * box.fastRevealSpeed;
@@ -257,13 +305,13 @@ namespace SilksongAutomasher
                 while (box.textMesh.maxVisibleCharacters < pageInfo.lastCharacterIndex)
                 {
                     yield return null;
-                    if (HasMail())
+                    if (HasTextSpeedMail())
                     {
                         float timeToSave = EmptyTimeMailBox();
                         CloseTimeMailBox();
                         if (hasAppliedTimeSave)
                         {
-                            SilksongAutomasherPlugin.LogError("Somehow, timesave has been applied multiple times. This is not intended.");
+                            SilksongAutomasherPlugin.LogError("Somehow, text speed timesave has been applied multiple times. This is not intended.");
                         }
                         charactersSaved = timeToSave * box.fastRevealSpeed;
                         visibleCharacters += charactersSaved;
@@ -287,6 +335,31 @@ namespace SilksongAutomasher
             box.textMesh.maxVisibleCharacters = int.MaxValue;
             box.isPrintingText = false;
             yield break;
+        }
+
+        public static IEnumerator LineEndedNoWait(DialogueBox dialogueBox, bool isFullStop)
+        {
+            string animPrefix = isFullStop ? "Stop" : "Arrow";
+            if (dialogueBox.stopAnimator)
+            {
+                dialogueBox.stopAnimator.gameObject.SetActive(true);
+                dialogueBox.stopAnimator.Play(animPrefix + " " + (dialogueBox.currentLine.IsPlayer ? "Hornet" : "NPC") + " Up");
+            }
+            dialogueBox.waitingToAdvance = true;
+            dialogueBox.AdvanceConversation();
+            Audio.StopConfirmSound.SpawnAndPlayOneShot(Audio.DefaultUIAudioSourcePrefab, dialogueBox.transform.position, null);
+            if (dialogueBox.stopAnimator)
+            {
+                dialogueBox.stopAnimator.Play(animPrefix + " " + (dialogueBox.currentLine.IsPlayer ? "Hornet" : "NPC") + " Down");
+            }
+            yield break;
+        }
+
+        enum LineEndTimesave
+        {
+            None,
+            NotFinalLine,
+            FinalLine
         }
     }
 }
