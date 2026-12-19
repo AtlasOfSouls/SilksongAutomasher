@@ -6,8 +6,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using HarmonyLib;
-using UnityEngine;
-using UnityEngine.PlayerLoop;
 
 namespace SilksongAutomasher
 {
@@ -37,19 +35,6 @@ namespace SilksongAutomasher
                 }
             }
             return codes.AsEnumerable();
-        }
-
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(DialogueBox), nameof(DialogueBox.Update))]
-        static void TestPatch()
-        {
-            if (Time.deltaTime != MashHandling.currentDeltaTime)
-            {
-                SilksongAutomasherPlugin.LogInfo($"Update runs before, \"current\": {MashHandling.currentDeltaTime}, actual: {Time.deltaTime}");
-            } else
-            {
-                SilksongAutomasherPlugin.LogInfo($"Update runs after, {Time.deltaTime}");
-            }
         }
     }
 }
