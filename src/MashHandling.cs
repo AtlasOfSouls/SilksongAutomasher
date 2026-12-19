@@ -80,7 +80,7 @@ namespace SilksongAutomasher
                     millisecondsSinceMashCanBeValid = (currentTime.Ticks - previousFrameTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND;
                 }
                 double millisecondsSinceValidMash = GetTimeSinceEarliestValidMash(currentTime, mashingStartTime, millisecondsBetweenMashes, millisecondsSinceMashCanBeValid);
-                SilksongAutomasherPlugin.LogExtraInfo($"Time since advancing text speed became possible: {millisecondsSinceMashCanBeValid} milliseconds");
+                SilksongAutomasherPlugin.LogExtraInfo($"Time since advancing text speed became \"valid\": {millisecondsSinceMashCanBeValid} milliseconds");
                 SilksongAutomasherPlugin.LogExtraInfo($"Time since mash started: {(currentTime.Ticks - mashingStartTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND} milliseconds");
                 SilksongAutomasherPlugin.LogExtraInfo($"Time since the first valid mash: {millisecondsSinceValidMash} milliseconds");
                 if (millisecondsSinceValidMash >= 0)
@@ -90,7 +90,7 @@ namespace SilksongAutomasher
                     double vanillaCharacterCountThisFrame = dialogueBox.fastRevealSpeed * Time.deltaTime;
                     double actualCharacterCountThisFrame = dialogueBox.fastRevealSpeed * scaledSecondsSinceValidMash + dialogueBox.regularRevealSpeed * (Time.deltaTime - scaledSecondsSinceValidMash);
                     double characterCountToChangeBy = actualCharacterCountThisFrame - vanillaCharacterCountThisFrame;
-                    SilksongAutomasherPlugin.LogExtraInfo($"Amount that needs to change: {characterCountToChangeBy} characters, {characterCountToChangeBy / dialogueBox.fastRevealSpeed} (scaled) seconds; This should be removed as timeloss shortly.");
+                    SilksongAutomasherPlugin.LogExtraInfo($"Character change that needs applying: {characterCountToChangeBy} characters, resulting in {characterCountToChangeBy / dialogueBox.fastRevealSpeed} (scaled) seconds (Negative = timeloss).");
                     PutValueInMailBox((float)characterCountToChangeBy);
                     dialogueBox.AdvanceConversation();
                 }
@@ -199,6 +199,7 @@ namespace SilksongAutomasher
                 box.textMesh.text = string.Empty;
                 box.hudFSM.SendEventSafe("OUT");
                 MashHandling.NotifyOfOpening(box.firstOpenDelay);
+                SilksongAutomasherPlugin.LogInfo("Prepping for the next textbox.");
                 yield return new WaitForSeconds(box.firstOpenDelay);
                 if (!box.conversationEnded)
                 {
@@ -209,6 +210,10 @@ namespace SilksongAutomasher
             int lineIndex = 0;
             while (lineIndex < lines.Count && !box.conversationEnded)
             {
+                if (lineIndex != 0)
+                {
+                    SilksongAutomasherPlugin.LogInfo("Prepping for the next textbox.");
+                }
                 DialogueBox.DialogueLine line = lines[lineIndex];
                 box.textMesh.text = string.Empty;
                 if (DialogueBox.IsSpeakerDifferent(box.currentLine, line))
@@ -242,7 +247,7 @@ namespace SilksongAutomasher
                         if (instantAdvanceLineWait)
                         {
                             instantAdvanceLineWait = false;
-                            yield return MashHandling.LineEndedNoWait(box, false);
+                            MashHandling.LineEndedNoWait(box, false);
                         } else
                         {
                             yield return box.LineEndedWait(false);
@@ -256,7 +261,7 @@ namespace SilksongAutomasher
                 }
                 if (instantAdvanceLineWait)
                 {
-                    yield return box.StartCoroutine(MashHandling.LineEndedNoWait(box, DialogueBox.WillShowFullStop(lines, lineIndex, overrideContinue)));
+                    MashHandling.LineEndedNoWait(box, DialogueBox.WillShowFullStop(lines, lineIndex, overrideContinue));
                     instantAdvanceLineWait = false;
                 } else
                 {
@@ -276,13 +281,13 @@ namespace SilksongAutomasher
             SilksongAutomasherPlugin.LogInfo($"Dialogue timing (#{dialogueTimingID}): {milliseconds} milliseconds ({seconds} seconds).\n");
             if (frameDifferenceCausedByMasherThisText > 0)
             {
-                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) Approximately {frameDifferenceCausedByMasherThisText} frame(s) were added in from the automasher during this textbox, totalling {unscaledTimeDifferenceCausedByMasherThisText} real-time seconds of time loss (actual time value may vary slightly)");
+                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) Approximately {frameDifferenceCausedByMasherThisText} frame(s) were added in from the automasher fps-independency during this textbox, totalling {unscaledTimeDifferenceCausedByMasherThisText} real-time seconds of time loss (actual time value may vary slightly)");
             } else if (frameDifferenceCausedByMasherThisText < 0)
             {
-                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) Approximately {-frameDifferenceCausedByMasherThisText} frame(s) were removed in from the automasher during this textbox, totalling {-unscaledTimeDifferenceCausedByMasherThisText} real-time seconds of time gain (actual time value may vary slightly)");
+                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) Approximately {-frameDifferenceCausedByMasherThisText} frame(s) were removed due to automasher fps-independency during this textbox, totalling {-unscaledTimeDifferenceCausedByMasherThisText} real-time seconds of time gain (actual time value may vary slightly)");
             } else
             {
-                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) The automasher does not seem to have affected the number of frames spent in dialogue for this textbox.");
+                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) The automasher's fps-independency does not seem to have affected the number of frames spent in this dialogue (mash timing could still have played a role).");
             }
             if (dialogueInstigator)
             {
@@ -305,7 +310,6 @@ namespace SilksongAutomasher
 
         public static IEnumerator PrintTextOverride(TMP_TextInfo textInfo, int pageIndex)
         {
-            SilksongAutomasherPlugin.LogInfo("New textbox is printing.");
             DialogueBox box = DialogueBox._instance;
             TMP_PageInfo pageInfo = textInfo.pageInfo[pageIndex];
             box.isPrintingText = true;
@@ -323,10 +327,10 @@ namespace SilksongAutomasher
                     hasAppliedCharacterDelta = true;
                     if (charactersSaved >= 0)
                     {
-                        SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters ({charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time gain.");
+                        SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters, meaning ({charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time gain.");
                     } else
                     {
-                        SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters ({-charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time loss.");
+                        SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters, meaning ({-charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time loss.");
                     }
                 }
                 while (box.textMesh.maxVisibleCharacters < pageInfo.lastCharacterIndex)
@@ -343,10 +347,10 @@ namespace SilksongAutomasher
                         hasAppliedCharacterDelta = true;
                         if (charactersSaved >= 0)
                         {
-                            SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters ({charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time gain.");
+                            SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters, meaning ({charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time gain.");
                         } else
                         {
-                            SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters ({-charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time loss.");
+                            SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters, meaning ({-charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time loss.");
                         }
                     }
                     visibleCharacters += box.currentRevealSpeed * Time.deltaTime;
@@ -354,7 +358,7 @@ namespace SilksongAutomasher
                     box.textMesh.maxVisibleCharacters = Mathf.RoundToInt(visibleCharacters);
                     if (box.textMesh.maxVisibleCharacters < pageInfo.lastCharacterIndex && charactersSaved < 0 && Mathf.RoundToInt(visibleCharacters - charactersSaved) >= pageInfo.lastCharacterIndex)
                     {
-                        SilksongAutomasherPlugin.LogExtraInfo($"The automasher fps-independency on text speed caused an extra frame of dialogue here.");
+                        SilksongAutomasherPlugin.LogExtraInfo($"The automasher fps-independency on text speed has caused an extra frame.");
                         didAffectResultingFrame = true;
                         frameDifferenceCausedByMasherThisText++;
                         unscaledTimeDifferenceCausedByMasherThisText += Time.deltaTime / Time.timeScale;
@@ -379,7 +383,7 @@ namespace SilksongAutomasher
             yield break;
         }
 
-        public static IEnumerator LineEndedNoWait(DialogueBox dialogueBox, bool isFullStop)
+        public static void LineEndedNoWait(DialogueBox dialogueBox, bool isFullStop)
         {
             string animPrefix = isFullStop ? "Stop" : "Arrow";
             if (dialogueBox.stopAnimator)
@@ -394,7 +398,6 @@ namespace SilksongAutomasher
             {
                 dialogueBox.stopAnimator.Play(animPrefix + " " + (dialogueBox.currentLine.IsPlayer ? "Hornet" : "NPC") + " Down");
             }
-            yield break;
         }
 
         public static IEnumerator CloseOverride()
