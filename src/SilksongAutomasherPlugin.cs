@@ -17,6 +17,7 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
     internal static SilksongAutomasherPlugin instance;
     internal ConfigEntry<int> millisecondsBetweenMashes;
     internal ConfigEntry<bool> extraLogInformation;
+    internal ConfigEntry<MashMode> automasherMode;
     ManualLogSource logger;
     bool mashActive = false;
     DateTime mashingStartTime;
@@ -35,6 +36,7 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
 
         this.millisecondsBetweenMashes = Config.Bind<int>("Mash Settings", "Mashing Delay", DEFAULT_TIME_BETWEEN_MASHES, "The amount of time to simulate between button mashes. Values of 0 or lower are assumed to be infinitely fast.");
         this.extraLogInformation = Config.Bind<bool>("Logging Settings", "Extra Log Information", true, "When true, some extra information regarding mash timing will be printed to the BepInEx log.");
+        this.automasherMode = Config.Bind<MashMode>("Mash Settings", "Mash Mode", MashMode.Enabled, "The mash mode to use. See the READme for details.");
 
         Harmony harmony = new Harmony(Id);
         harmony.PatchAll();
@@ -77,7 +79,7 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
 
     private void AutoMashingUpdate(DateTime currentTime)
     {
-        if (mashActive)
+        if (mashActive && automasherMode.Value == MashMode.Enabled)
         {
             // Figure out if a mash happened this frame
             double millisecondsFromStartToPreviousFrame = (previousFrameTime.Ticks - mashingStartTime.Ticks) / (double)TICKS_PER_MILLISECOND;
@@ -86,10 +88,10 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
             double timeBetweenPreviousFrameToNextMash;
             if (millisecondsBetweenMashes.Value <= 0)
             {
-                timeBetweenPreviousFrameToNextMash = millisecondsBetweenMashes.Value - millisecondsFromStartToPreviousFrame % millisecondsBetweenMashes.Value;
+                timeBetweenPreviousFrameToNextMash = 0;
             } else
             {
-                timeBetweenPreviousFrameToNextMash = 0;
+                timeBetweenPreviousFrameToNextMash = millisecondsBetweenMashes.Value - millisecondsFromStartToPreviousFrame % millisecondsBetweenMashes.Value;
             }
             if (millisecondsFromStartToCurrent >= millisecondsFromStartToPreviousFrame + timeBetweenPreviousFrameToNextMash)
             {
@@ -139,5 +141,12 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
         {
             LogInfo(infoToLog);
         }
+    }
+
+    internal enum MashMode
+    {
+        Disabled,
+        PerfectHumanMash,
+        Enabled
     }
 }

@@ -36,5 +36,16 @@ namespace SilksongAutomasher
             }
             return codes.AsEnumerable();
         }
+
+        // Matches perfect human mashing, no fps independency
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(DialogueBox), nameof(DialogueBox.Update))]
+        static void PerfectHumanMashPatch(DialogueBox __instance)
+        {
+            if (SilksongAutomasherPlugin.instance.automasherMode.Value == SilksongAutomasherPlugin.MashMode.PerfectHumanMash && __instance.isDialogueRunning && (__instance.isPrintingText || __instance.waitingToAdvance) && !ManagerSingleton<InputHandler>.Instance.WasSkipButtonPressed)
+            {
+                __instance.AdvanceConversation();
+            }
+        }
     }
 }

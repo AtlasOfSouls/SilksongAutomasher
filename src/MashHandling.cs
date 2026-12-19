@@ -26,6 +26,8 @@ namespace SilksongAutomasher
         static Dictionary<int, DateTime> dialogueStartTimes = new();
         static int numDialogueIDs = 0;
         internal static float currentDeltaTime;
+        static int frameDifferenceCausedByMasherThisText = 0;
+        static float unscaledTimeDifferenceCausedByMasherThisText = 0;
 
         internal static void Update()
         {
@@ -66,7 +68,7 @@ namespace SilksongAutomasher
             {
                 return;
             }
-            // Handles timesave related to activating faster text speed
+            // Handles text speed related inputs
             if (didFirstOpenDelayEndThisFrame || (dialogueBox.isPrintingText && dialogueBox.currentRevealSpeed == dialogueBox.regularRevealSpeed))
             {
                 double millisecondsSinceMashCanBeValid;
@@ -83,10 +85,8 @@ namespace SilksongAutomasher
                 SilksongAutomasherPlugin.LogExtraInfo($"Time since the first valid mash: {millisecondsSinceValidMash} milliseconds");
                 if (millisecondsSinceValidMash >= 0)
                 {
-                    double scaledSecondsSinceValidMash = (millisecondsSinceValidMash / SilksongAutomasherPlugin.MILLISECONDS_PER_SECOND * Time.timeScale);
+                    double scaledSecondsSinceValidMash = millisecondsSinceValidMash / SilksongAutomasherPlugin.MILLISECONDS_PER_SECOND * Time.timeScale;
                     // The game updates inputs before printing characters
-                    double nonUnityUnscaledDeltaTime = (currentTime.Ticks - previousFrameTime.Ticks) / (double)SilksongAutomasherPlugin.TICKS_PER_MILLISECOND / SilksongAutomasherPlugin.MILLISECONDS_PER_SECOND;
-                    SilksongAutomasherPlugin.LogInfo($"SANITY CHECK: Time.deltaTime: {Time.deltaTime}. DateTime diff: {nonUnityUnscaledDeltaTime}");
                     double vanillaCharacterCountThisFrame = dialogueBox.fastRevealSpeed * Time.deltaTime;
                     double actualCharacterCountThisFrame = dialogueBox.fastRevealSpeed * scaledSecondsSinceValidMash + dialogueBox.regularRevealSpeed * (Time.deltaTime - scaledSecondsSinceValidMash);
                     double characterCountToChangeBy = actualCharacterCountThisFrame - vanillaCharacterCountThisFrame;
@@ -96,10 +96,13 @@ namespace SilksongAutomasher
                 }
             }
 
+            /// Handles line end-related inputs
             if (didLineEndTimerEndThisFrame)
             {
                 SilksongAutomasherPlugin.LogExtraInfo($"Mash input went through between lineEndPause and the next frame, speeding up the line end by one frame as a result.");
                 instantAdvanceLineWait = true;
+                frameDifferenceCausedByMasherThisText--;
+                unscaledTimeDifferenceCausedByMasherThisText -= Time.deltaTime;
             } else if (dialogueBox.waitingToAdvance)
             {
                 if (millisecondsBetweenMashes <= 0)
@@ -176,6 +179,8 @@ namespace SilksongAutomasher
                 yield break;
             }
             int dialogueTimingID = numDialogueIDs++;
+            frameDifferenceCausedByMasherThisText = 0;
+            unscaledTimeDifferenceCausedByMasherThisText = 0;
             SilksongAutomasherPlugin.LogInfo($"----------Dialogue starting to run (#{dialogueTimingID})----------");
             dialogueStartTimes.Add(dialogueTimingID, DateTime.Now);
             ToolItemManager.HideAttackToolReminder(false);
@@ -269,6 +274,16 @@ namespace SilksongAutomasher
             double milliseconds = timeSpan.TotalMilliseconds;
             double seconds = timeSpan.TotalSeconds;
             SilksongAutomasherPlugin.LogInfo($"Dialogue timing (#{dialogueTimingID}): {milliseconds} milliseconds ({seconds} seconds).\n");
+            if (frameDifferenceCausedByMasherThisText > 0)
+            {
+                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) Approximately {frameDifferenceCausedByMasherThisText} frame(s) were added in from the automasher during this textbox, totalling {unscaledTimeDifferenceCausedByMasherThisText} real-time seconds of time loss (actual time value may vary slightly)");
+            } else if (frameDifferenceCausedByMasherThisText < 0)
+            {
+                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) Approximately {-frameDifferenceCausedByMasherThisText} frame(s) were removed in from the automasher during this textbox, totalling {-unscaledTimeDifferenceCausedByMasherThisText} real-time seconds of time gain (actual time value may vary slightly)");
+            } else
+            {
+                SilksongAutomasherPlugin.LogInfo($"(#{dialogueTimingID}) The automasher does not seem to have affected the number of frames spent in dialogue for this textbox.");
+            }
             if (dialogueInstigator)
             {
                 dialogueInstigator.OnDialogueBoxEnded();
@@ -339,8 +354,10 @@ namespace SilksongAutomasher
                     box.textMesh.maxVisibleCharacters = Mathf.RoundToInt(visibleCharacters);
                     if (box.textMesh.maxVisibleCharacters < pageInfo.lastCharacterIndex && charactersSaved < 0 && Mathf.RoundToInt(visibleCharacters - charactersSaved) >= pageInfo.lastCharacterIndex)
                     {
-                        SilksongAutomasherPlugin.LogInfo($"The automasher fps-independency on text speed caused an extra frame of dialogue here.");
+                        SilksongAutomasherPlugin.LogExtraInfo($"The automasher fps-independency on text speed caused an extra frame of dialogue here.");
                         didAffectResultingFrame = true;
+                        frameDifferenceCausedByMasherThisText++;
+                        unscaledTimeDifferenceCausedByMasherThisText += Time.deltaTime / Time.timeScale;
                     }
                 }
                 // Check if the mash timesave actually saved a frame or not
@@ -348,10 +365,13 @@ namespace SilksongAutomasher
                 if (charactersSaved > 0 && Mathf.RoundToInt(visibleCharacters - charactersSaved) < pageInfo.lastCharacterIndex)
                 {
                     SilksongAutomasherPlugin.LogExtraInfo($"Automasher saved at least 1 frame due to fps-independency on text speed.");
+                    float timeSaved = charactersSaved / box.currentRevealSpeed / Time.timeScale;
+                    frameDifferenceCausedByMasherThisText--;
+                    unscaledTimeDifferenceCausedByMasherThisText -= timeSaved;
                     didAffectResultingFrame = true;
                 } else if (!didAffectResultingFrame)
                 {
-                    SilksongAutomasherPlugin.LogInfo($"The automashing frame-independency for text speed did not affect the resulting timing in this case.");
+                    SilksongAutomasherPlugin.LogExtraInfo($"The automashing frame-independency for text speed did not affect the resulting timing in this case.");
                 }
             }
             box.textMesh.maxVisibleCharacters = int.MaxValue;
