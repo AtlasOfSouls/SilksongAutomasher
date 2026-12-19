@@ -15,9 +15,10 @@ namespace SilksongAutomasher
         static DateTime dialogueStartTime;
         static Action? onEndVanillaAction;
 
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(DialogueBox), nameof(DialogueBox.RunDialogue))]
-        static void DialogueStartPatch(ref Action onEnd, DialogueBox __instance)
+        // These warning labels/suppressions should be removed in the final version
+        #pragma warning disable HARMONIZE004 // Undefined patch type
+        internal static void DialogueStartPatch(ref Action onEnd, DialogueBox __instance)
+        #pragma warning restore HARMONIZE004 // Undefined patch type
         {
             SilksongAutomasherPlugin.LogInfo("Dialogue starting to run.");
             dialogueStartTime = DateTime.Now;
@@ -28,7 +29,6 @@ namespace SilksongAutomasher
                 onEndVanillaAction = onEnd;
             }
             onEnd = DialogueEnd;
-            __instance.AdvanceConversation();
         }
 
         #pragma warning disable HARMONIZE004 // Undefined patch type
@@ -49,15 +49,9 @@ namespace SilksongAutomasher
         }
 
         /// <summary>
-        /// Changes to always use the fast reveal speed, so it no longer resets when switching textboxes.
+        /// Advances the text (but not text speed) on the first frame that the game sees it advanceable.
+        /// TODO: remove this. This is a temporary stopgap to allow consistent timing tests while I work on automashing for text speed.
         /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(DialogueBox),nameof(DialogueBox.AdvanceConversation))]
-        static void AlwaysFastRevealSpeed(DialogueBox __instance)
-        {
-            __instance.currentRevealSpeed = __instance.fastRevealSpeed;
-        }
-
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DialogueBox),nameof(DialogueBox.Update))]
         static void AlwaysAdvanceText(DialogueBox __instance)
@@ -66,6 +60,10 @@ namespace SilksongAutomasher
             {
                 __instance.AdvanceConversation();
             }
+            // if (SilksongAutomasherPlugin.instance.IsMashButtonHeld() && __instance.isPrintingText)
+            // {
+            //     __instance.AdvanceConversation();
+            // }
         }
     }
 }

@@ -1,6 +1,8 @@
 /// author: AtlasOfSouls
 /// © 2026 AtlasOfSouls
+using System;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 
@@ -9,8 +11,15 @@ namespace SilksongAutomasher;
 [BepInAutoPlugin(id: "io.github.atlasofsouls.silksongautomasher")]
 public partial class SilksongAutomasherPlugin : BaseUnityPlugin
 {
+    internal const int TICKS_PER_MILLISECOND = 10000;
+    internal const int MILLISECONDS_PER_SECOND = 1000;
+    const int DEFAULT_TIME_BETWEEN_MASHES = 10;  // In milliseconds
     internal static SilksongAutomasherPlugin instance;
+    internal ConfigEntry<int> millisecondsBetweenMashes;
     ManualLogSource logger;
+    bool mashActive = false;
+    DateTime mashingStartTime;
+    DateTime previousFrameTime;
     
     private void Awake()
     {
@@ -25,12 +34,94 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
 
         LogInfo($"Plugin {Name} ({Id}) has loaded!");
 
+        this.millisecondsBetweenMashes = Config.Bind<int>("Mash Settings", "Mashing Delay", DEFAULT_TIME_BETWEEN_MASHES, "The amount of time to simulate between button mashes.");
+
         Harmony harmony = new Harmony(Id);
         harmony.PatchAll();
+    }
+
+    private void Update()
+    {
+        MashHandling.Update();
+        
+        DateTime currentFrameTime = DateTime.Now;
+        // Handles things related to whether a mash occurred this frame
+        if (mashActive)
+        {
+            if (!IsMashButtonHeld())
+            {
+                StopAutoMashing();
+            } else
+            {
+                AutoMashingUpdate(currentFrameTime);
+            }
+        } else if (IsMashButtonHeld())
+        {
+            StartAutoMashing();
+        }
+
+        previousFrameTime = currentFrameTime;
+    }
+
+    private void StartAutoMashing()
+    {
+        mashingStartTime = DateTime.Now;
+        mashActive = true;
+    }
+
+    private void StopAutoMashing()
+    {
+        mashingStartTime = default;
+        mashActive = false;
+    }
+
+    private void AutoMashingUpdate(DateTime currentTime)
+    {
+        if (mashActive)
+        {
+            // Figure out if a mash happened this frame
+            double millisecondsFromStartToPreviousFrame = (previousFrameTime.Ticks - mashingStartTime.Ticks) / (double)TICKS_PER_MILLISECOND;
+            double millisecondsFromStartToCurrent = (currentTime.Ticks - mashingStartTime.Ticks) / (double)TICKS_PER_MILLISECOND;
+            double timeBetweenPreviousFrameToNextMash = millisecondsBetweenMashes.Value - millisecondsFromStartToPreviousFrame % millisecondsBetweenMashes.Value;
+            if (millisecondsFromStartToCurrent >= millisecondsFromStartToPreviousFrame + timeBetweenPreviousFrameToNextMash)
+            {
+                MashHandling.HandleMash(previousFrameTime, currentTime, mashingStartTime, millisecondsBetweenMashes.Value);
+            }
+        }
+    }
+
+    // Inspiration from InputHandler.WasSkipButtonPressed
+    internal bool IsMashButtonHeld()
+    {
+        try
+        {
+            InputHandler inputHandler = ManagerSingleton<InputHandler>.Instance;
+            HeroActions heroActions = inputHandler.inputActions;
+            return Platform.Current.GetMenuAction(heroActions, false, true) != Platform.MenuActions.None
+                || heroActions.Pause.IsPressed
+                || InventoryPaneInput.IsInventoryButtonPressed(heroActions) 
+                || heroActions.OpenInventory.IsPressed
+                || heroActions.OpenInventoryMap.IsPressed
+                || heroActions.OpenInventoryJournal.IsPressed
+                || heroActions.OpenInventoryTools.IsPressed
+                || heroActions.OpenInventoryQuests.IsPressed
+                || heroActions.QuickCast.IsPressed
+                || heroActions.SuperDash.IsPressed 
+                || heroActions.Dash.IsPressed 
+                || heroActions.QuickMap.IsPressed;
+        } catch (Exception)
+        {
+            return false;
+        }
     }
 
     internal static void LogInfo(string infoToLog)
     {
         instance.logger.LogInfo(infoToLog);
+    }
+
+    internal static void LogError(string errorToLog)
+    {
+        instance.logger.LogError(errorToLog);
     }
 }
