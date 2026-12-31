@@ -5,6 +5,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using UnityEngine.Events;
 
 namespace SilksongAutomasher;
 
@@ -14,6 +15,7 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
     internal const int TICKS_PER_MILLISECOND = 10000;
     internal const int MILLISECONDS_PER_SECOND = 1000;
     const int DEFAULT_TIME_BETWEEN_MASHES = 10;  // In milliseconds
+    internal UnityEvent onUpdate = new();
     internal static SilksongAutomasherPlugin instance;
     internal ConfigEntry<int> millisecondsBetweenMashes;
     internal ConfigEntry<bool> extraLogInformation;
@@ -44,6 +46,7 @@ public partial class SilksongAutomasherPlugin : BaseUnityPlugin
 
     private void Update()
     {
+        onUpdate.Invoke();
         MashHandling.Update();
         
         DateTime currentFrameTime = DateTime.Now;

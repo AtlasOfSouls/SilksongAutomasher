@@ -28,6 +28,7 @@ namespace SilksongAutomasher
         internal static float currentDeltaTime;
         static int frameDifferenceCausedByMasherThisText = 0;
         static float unscaledTimeDifferenceCausedByMasherThisText = 0;
+        static float nonMashTimeDifference = 0;
 
         internal static void Update()
         {
@@ -167,9 +168,9 @@ namespace SilksongAutomasher
             hasTextSpeedMail = true;
         }
 
-        static void NotifyOfLineEndPause(DialogueBox dialogueBox)
+        static void NotifyOfLineEndPause(float time)
         {
-            lineEndTimer = dialogueBox.lineEndPause;
+            lineEndTimer = time;
         }
 
         public static IEnumerator RunDialogueOverride(List<DialogueBox.DialogueLine> lines, bool overrideContinue, Action onEnd, int iD)
@@ -206,7 +207,10 @@ namespace SilksongAutomasher
                 box.hudFSM.SendEventSafe("OUT");
                 MashHandling.NotifyOfOpening(box.firstOpenDelay);
                 SilksongAutomasherPlugin.LogInfo("Prepping for the next textbox.");
+                WaitTimer firstOpenDelayTimer = new WaitTimer(box.firstOpenDelay);
                 yield return new WaitForSeconds(box.firstOpenDelay);
+                firstOpenDelayTimer.Stop();
+                nonMashTimeDifference += firstOpenDelayTimer.currentValue;
                 if (!box.conversationEnded)
                 {
                     box.animator.Play("Open");
@@ -246,8 +250,21 @@ namespace SilksongAutomasher
                 {
                     box.textMesh.pageToDisplay = pageIndex + 1;
                     yield return box.StartCoroutine(MashHandling.PrintTextOverride(textInfo, pageIndex));
-                    NotifyOfLineEndPause(box);
-                    yield return new WaitForSeconds(box.lineEndPause);
+                    float timeToWait = box.lineEndPause + nonMashTimeDifference;
+                    if (timeToWait < 0)
+                    {
+                        nonMashTimeDifference += box.lineEndPause;
+                        timeToWait = 0;
+                        NotifyOfLineEndPause(timeToWait);
+                    } else
+                    {
+                        nonMashTimeDifference = 0;
+                        NotifyOfLineEndPause(timeToWait);
+                        WaitTimer lineEndNonMashTimer = new WaitTimer(timeToWait);
+                        yield return new WaitForSeconds(timeToWait);
+                        lineEndNonMashTimer.Stop();
+                        nonMashTimeDifference += lineEndNonMashTimer.currentValue;
+                    }
                     if (pageIndex < pageCount - 1)
                     {
                         if (instantAdvanceLineWait)
@@ -311,6 +328,7 @@ namespace SilksongAutomasher
             {
                 DialogueBox.EndConversation(true, null);
             }
+            nonMashTimeDifference = 0;
             yield break;
         }
 
@@ -339,6 +357,9 @@ namespace SilksongAutomasher
                         SilksongAutomasherPlugin.LogExtraInfo($"Applied {charactersSaved} characters, meaning ({-charactersSaved / box.fastRevealSpeed}) (scaled) seconds of time loss.");
                     }
                 }
+                float charactersToApplyFromNonMashing = -nonMashTimeDifference * box.fastRevealSpeed * Time.timeScale;
+                visibleCharacters += charactersToApplyFromNonMashing;
+                nonMashTimeDifference = 0;
                 while (box.textMesh.maxVisibleCharacters < pageInfo.lastCharacterIndex)
                 {
                     yield return null;
@@ -383,6 +404,9 @@ namespace SilksongAutomasher
                 {
                     SilksongAutomasherPlugin.LogExtraInfo($"The automashing frame-independency for text speed did not affect the resulting timing in this case.");
                 }
+                float requiredCharacters = pageInfo.lastCharacterIndex - 0.5f;
+                float timeLostFromFpsOnPrintFinish = (visibleCharacters - requiredCharacters) / box.fastRevealSpeed;
+                nonMashTimeDifference -= timeLostFromFpsOnPrintFinish;
             }
             box.textMesh.maxVisibleCharacters = int.MaxValue;
             box.isPrintingText = false;
@@ -411,17 +435,21 @@ namespace SilksongAutomasher
             DialogueBox box = DialogueBox._instance;
             box.isBoxOpen = false;
             box.animator.Play("Close");
-            yield return null;
-            MashHandling.NotifyOfOpening(box.animator.GetCurrentAnimatorStateInfo(0).length);
-            yield return new WaitForSeconds(box.animator.GetCurrentAnimatorStateInfo(0).length);
+            float timeToWait = box.animator.GetCurrentAnimatorStateInfo(0).length + nonMashTimeDifference * Time.timeScale;
+            if (timeToWait < 0)
+            {
+                nonMashTimeDifference += box.animator.GetCurrentAnimatorStateInfo(0).length;
+                timeToWait = 0;
+                MashHandling.NotifyOfOpening(timeToWait);
+                yield break;
+            }
+            nonMashTimeDifference = 0;
+            MashHandling.NotifyOfOpening(timeToWait);
+            WaitTimer closeTimer = new(timeToWait);
+            yield return new WaitForSeconds(timeToWait);
+            closeTimer.Stop();
+            nonMashTimeDifference += closeTimer.currentValue;
             yield break;
-        }
-
-        enum LineEndTimesave
-        {
-            None,
-            NotFinalLine,
-            FinalLine
         }
 
         // TODO: clean up this giant mess
@@ -458,7 +486,10 @@ namespace SilksongAutomasher
                 box.hudFSM.SendEventSafe("OUT");
                 MashHandling.NotifyOfOpening(box.firstOpenDelay);
                 SilksongAutomasherPlugin.LogInfo("Prepping for the next textbox.");
+                WaitTimer firstOpenDelayTimer = new WaitTimer(box.firstOpenDelay);
                 yield return new WaitForSeconds(box.firstOpenDelay);
+                firstOpenDelayTimer.Stop();
+                nonMashTimeDifference += firstOpenDelayTimer.currentValue;
                 if (!box.conversationEnded)
                 {
                     box.animator.Play("Open");
@@ -498,8 +529,21 @@ namespace SilksongAutomasher
                 {
                     box.textMesh.pageToDisplay = pageIndex + 1;
                     yield return box.StartCoroutine(MashHandling.PrintTextOverride(textInfo, pageIndex));
-                    NotifyOfLineEndPause(box);
-                    yield return new WaitForSeconds(box.lineEndPause);
+                    float timeToWait = box.lineEndPause + nonMashTimeDifference;
+                    if (timeToWait < 0)
+                    {
+                        nonMashTimeDifference += box.lineEndPause;
+                        timeToWait = 0;
+                        NotifyOfLineEndPause(timeToWait);
+                    } else
+                    {
+                        nonMashTimeDifference = 0;
+                        NotifyOfLineEndPause(timeToWait);
+                        WaitTimer lineEndNonMashTimer = new WaitTimer(timeToWait);
+                        yield return new WaitForSeconds(timeToWait);
+                        lineEndNonMashTimer.Stop();
+                        nonMashTimeDifference += lineEndNonMashTimer.currentValue;
+                    }
                     if (pageIndex < pageCount - 1)
                     {
                         if (instantAdvanceLineWait)
@@ -563,6 +607,7 @@ namespace SilksongAutomasher
             {
                 DialogueBox.EndConversation(true, null);
             }
+            nonMashTimeDifference = 0;
             yield break;
         }
     }
