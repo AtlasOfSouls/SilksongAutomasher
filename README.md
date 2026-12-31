@@ -1,5 +1,7 @@
 # SilksongAutomasher
 
+This branch aims to remove fps dependencies from textboxes entirely, with a few frames (1-3) of inaccuracy.
+
 Mash Modes:  
 Disabled - Like it says, the automasher will not affect anything while in this mode.  
 PerfectHumanMash - Runs the dialogue with mashing fps dependencies at perfect speed, matching what a human could do in the best case without the automasher. The mash button does not need to be held.  
